@@ -29,4 +29,71 @@ A community works on the principle of key-sharing instead. A shared private key 
 
 ### Private Key Exchange
 
-Private key exchange requires perfect forward secrecy which is why it is performed using single-use pre-shared public keys uploaded to the server by the invitee ahead of time. Upon the receipt of the invitation, the private key is deleted by the host such that it cannot possibly 
+Private key exchange requires perfect forward secrecy which is why it is performed using single-use pre-shared public keys uploaded to the server by the invitee ahead of time. Upon the receipt of the invitation, the private key is deleted by the host such that it cannot possibly
+
+### Identities and Attestations
+
+There are four kinds of identities: `MEMBER`, `ROLE`, `CHANNEL`, and `SERVER`. The server itself is the only recipient of `SERVER` type. An identity consists of a UUID, public key, and keygen algorithm name. An attestation is similar to the common IT meaning of 'certificate', it is a digitally signed copy of an identity. Unlike a typical certificate, attestations have an encrypted payload. The encrpyted portion of an attestation includes a chain of trust which consists of other attestations.
+
+For example, every message sent by a member to a server must include the invitation attestation which asserts that they have a right to read and write to that server. The only exception is the server owner, who can produce the `CREATE_COMMUNITY` attestation to demonstrate they have the necessary permission. In that case, the chain of permissions looks like this:
+
+```
+MESSAGE <- CREATE_COMMUNITY
+```
+
+However, if the user sending the message was invited by the owner, the chain looks like this:
+
+```
+MESSAGE <- CREATE_INVITATION <- CREATE_COMMUNITY 
+```
+
+Here we see that the creator of the invitation justifies their right to create it by proving they own the server, since their key is listed on the `CREATE_COMMUNITY` certificate.
+
+Sometimes, a justifications requires multiple assertations. Because of this, the chain of trust is really more like a tree of trust...
+
+For example, if the user who created the invite was given permission to do so via a role, then they must prove both that the role was assigned to them and that the necessary permission was assigned to the role. In that case, the chain of trust consists of six attestations from the message itself to the root of trust:
+
+```
+MESSAGE <- CREATE_INVITATION (for user) <- ASSIGN_ROLE (to creator of invite) <- CREATE_COMMUNITY (confers all perms to signatory)`
+                                        <- ASSIGN_PERMISSION (to the role)    <- CREATE_COMMUNITY
+
+```
+
+In this case, we can see that the owner assigned a role to some user (whoever made the invite) and also assigned the necessary permission to that role - not necessarily in that order. 
+
+If instead the permission and role were assigned by an admin who themself had the permission to do so via a role, the tree grows rapidly:
+
+```
+MESSAGE <- CREATE_INVITATION (for user) <- ASSIGN_ROLE (to creator of invite) <- ASSIGN_ROLE (to creator of invite) <- CREATE_COMMUNITY (confers all perms to signatory)`
+                                                                              <- ASSIGN_PERMISSION (to the role) <- CREATE_COMMUNITY (confers all perms to signatory)`
+                                        <- ASSIGN_PERMISSION (to the role)    <- ASSIGN_ROLE (to creator of invite) <- CREATE_COMMUNITY (confers all perms to signatory)`
+                                                                              <- ASSIGN_PERMISSION (to the role) <- CREATE_COMMUNITY (confers all perms to signatory)`
+```
+
+#### Attestation Revocation
+
+Obviously there is a substantial problem with this structure, since the rotation of a key or revocation of an attestation breaks the chain of trust. In order to resolve this, revocations have rules for how they affect .
+
+## Attestation Dialects Specification
+
+An attestation's payload is a JSON dialect determined by the attestation type. To specify a dialect, "objects" will be listed and their keys enumerated and explained. Please keep in mind that the type of the attestation is included in the encrypted portion of the message and is invisible to the server. Only the author's and recipients' identities are included in the plaintext portion for routing by the server.
+
+### `CREATE_COMMUNITY`
+
+This attestation creates a new community. This attestation becomes the root of trust for that community, irrevocably conferring all permissions to the signatory.
+
+Valid recipient(s): SERVER
+
+`title` (String, Mandatory) - The display name of the community.
+`description` (String, Default "") - A description of the community to be shown to invited users.
+`avatar` (Image, Default Null) - An image to represent the community.
+
+### `CREATE_SEGMENT`
+
+Creates a channel segment, which is a collection of channels within a server that require their own invite to read or even be aware of. The segment identifier is a brief string. The identifier "main" is reserved as it refers to the public channels to which access is conferred by the server-level invite.
+
+### `INVITE`
+
+This attestation asserts that a user has a read permissions for a particular channel segment within a community.
+
+Valid recipient(s): MEMBER
